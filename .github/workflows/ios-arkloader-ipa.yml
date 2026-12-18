@@ -47,6 +47,12 @@ jobs:
           cd arkm
           git log -1 --format='%H %ad %s' --date=iso
 
+      - name: Download base IPA
+        run: |
+          curl -L --retry 3 --retry-delay 2 --connect-timeout 30 -o base.ipa "${{ inputs.base_url }}"
+          ls -lh base.ipa
+          python3 arkm/tools/patcher/ark_patcher.py inspect-ipa base.ipa
+
       - name: Build libarkloader.dylib (ios-arm64)
         working-directory: arkm
         run: |
@@ -58,15 +64,6 @@ jobs:
       - name: Verify loader
         run: |
           python3 arkm/tools/patcher/ark_patcher.py verify-loader arkm/build/ios-arm64/libarkloader.dylib
-
-      - name: Download base IPA
-        run: |
-          curl -L --retry 5 --retry-delay 5 --connect-timeout 30 -o base.ipa "${{ inputs.base_url }}"
-          ls -lh base.ipa
-
-      - name: Inspect base IPA
-        run: |
-          python3 arkm/tools/patcher/ark_patcher.py inspect-ipa base.ipa
 
       - name: Patch IPA
         run: |
@@ -98,4 +95,3 @@ jobs:
           fi
           gh release upload "$TAG" "out/${{ inputs.asset_name }}" --clobber
           echo "DONE: https://github.com/${{ github.repository }}/releases/download/$TAG/${{ inputs.asset_name }}"
-
