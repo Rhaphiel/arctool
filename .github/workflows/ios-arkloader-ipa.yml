@@ -1,0 +1,100 @@
+name: Build iOS IPA (ArkModLoader)
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Decrypted Arcaea iOS IPA URL"
+        required: true
+        default: "https://github.com/LingFeng751/ArcaeaDarkMode/releases/download/v7.3.0/Arcaea.7.3.0.iOS.Original.ipa"
+      use_auto_adapt:
+        description: "Run auto-adapt against the iOS 7.3.1 profile if UUID is unknown"
+        type: boolean
+        default: true
+      publish:
+        description: "Publish the resulting IPA as a GitHub Release asset"
+        type: boolean
+        default: true
+      tag:
+        description: "Release tag to create/update"
+        required: true
+        default: "ios-arcaea-7.3.0-arkloader"
+      asset_name:
+        description: "Release asset filename"
+        required: true
+        default: "Arcaea-7.3.0-AMLoader-3.2.0-beta-unsigned.ipa"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 340
+    steps:
+      - name: Environment info
+        run: |
+          sw_vers
+          xcodebuild -version
+          cmake --version | head -n 1
+          ninja --version
+          python3 --version
+          df -h /
+
+      - name: Clone ArkModLoader
+        run: |
+          git clone --depth 1 https://github.com/YueliForever/ArkModLoader.git arkm
+          cd arkm
+          git log -1 --format='%H %ad %s' --date=iso
+
+      - name: Build libarkloader.dylib (ios-arm64)
+        working-directory: arkm
+        run: |
+          cmake --preset ios-arm64 -DPython3_EXECUTABLE="$(which python3)"
+          cmake --build --preset ios-arm64
+          ls -lh build/ios-arm64/libarkloader.dylib
+          file build/ios-arm64/libarkloader.dylib
+
+      - name: Verify loader
+        run: |
+          python3 arkm/tools/patcher/ark_patcher.py verify-loader arkm/build/ios-arm64/libarkloader.dylib
+
+      - name: Download base IPA
+        run: |
+          curl -L --retry 5 --retry-delay 5 --connect-timeout 30 -o base.ipa "${{ inputs.base_url }}"
+          ls -lh base.ipa
+
+      - name: Inspect base IPA
+        run: |
+          python3 arkm/tools/patcher/ark_patcher.py inspect-ipa base.ipa
+
+      - name: Patch IPA
+        run: |
+          mkdir -p out
+          EXTRA=""
+          if [ "${{ inputs.use_auto_adapt }}" = "true" ]; then
+            EXTRA="--auto-adapt --base-profile arkm/bindings/profiles/ios-arm64-e0598f23.profile.json"
+          fi
+          python3 arkm/tools/patcher/ark_patcher.py patch-ipa \
+            --ipa base.ipa \
+            --loader arkm/build/ios-arm64/libarkloader.dylib \
+            --app-name "Arcaea AM" \
+            --out "out/${{ inputs.asset_name }}" \
+            $EXTRA
+          ls -lh out/
+
+      - name: Publish release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists; uploading asset with --clobber"
+          else
+            gh release create "$TAG" --title "Arcaea AM iOS (ArkModLoader 3.2.0-beta) — $TAG" \
+              --notes "Unsigned iOS IPA built on GitHub Actions. Base: Arcaea for iOS; Mod loader: ArkModLoader 3.2.0-beta (YueliForever/ArkModLoader). Sign with your own certificate before installing." \
+              --latest=false
+          fi
+          gh release upload "$TAG" "out/${{ inputs.asset_name }}" --clobber
+          echo "DONE: https://github.com/${{ github.repository }}/releases/download/$TAG/${{ inputs.asset_name }}"
