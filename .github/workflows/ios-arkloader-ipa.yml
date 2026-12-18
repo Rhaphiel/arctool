@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 340
     steps:
       - name: Environment info
@@ -98,3 +98,4 @@ jobs:
           fi
           gh release upload "$TAG" "out/${{ inputs.asset_name }}" --clobber
           echo "DONE: https://github.com/${{ github.repository }}/releases/download/$TAG/${{ inputs.asset_name }}"
+
