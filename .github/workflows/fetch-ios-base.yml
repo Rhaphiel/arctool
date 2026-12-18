@@ -1,0 +1,55 @@
+name: Fetch Arcaea 7.3.1 decrypted IPA (artifact only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Wait for a fresh signed URL in drop/base_url.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 360); do
+            URL=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/${{ github.repository }}/contents/drop/base_url.txt?ref=main" | tr -d '\r\n' | head -c 3000 || true)
+            case "$URL" in
+              https://decrypt.day/fs/dl/*) echo "got signed url at attempt $i"; printf '%s' "$URL" > /tmp/url.txt; break;;
+            esac
+            sleep 5
+          done
+          test -s /tmp/url.txt
+      - name: Download decrypted IPA from decrypt.day
+        run: |
+          curl -L --connect-timeout 20 --max-time 280 -sS -o 'Arcaea-7.3.1-iOS-Original.ipa' "$(cat /tmp/url.txt)"
+          ls -lh 'Arcaea-7.3.1-iOS-Original.ipa'
+          file 'Arcaea-7.3.1-iOS-Original.ipa'
+          python3 - <<'PY'
+          import zipfile, plistlib, struct
+          z = zipfile.ZipFile('Arcaea-7.3.1-iOS-Original.ipa')
+          print('entries', len(z.namelist()), 'testzip', z.testzip())
+          n = [x for x in z.namelist() if x.endswith('.app/Info.plist') and x.count('/') == 2][0]
+          pl = plistlib.loads(z.read(n))
+          print('bundle', pl.get('CFBundleIdentifier'), 'version', pl.get('CFBundleShortVersionString'), 'build', pl.get('CFBundleVersion'))
+          exe = z.getinfo(n.replace('Info.plist', pl['CFBundleExecutable']))
+          print('exe size', exe.file_size)
+          data = z.read(exe)[:8192]
+          ncmds = struct.unpack_from('<I', data, 16)[0]
+          off = 32
+          for _ in range(ncmds):
+              cmd, cmdsize = struct.unpack_from('<II', data, off)
+              if cmd == 0x1b:
+                  print('LC_UUID', data[off+8:off+24].hex())
+              off += cmdsize
+          PY
+      - name: Upload base IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arcaea-7.3.1-iOS-Original
+          path: Arcaea-7.3.1-iOS-Original.ipa
+          compression-level: 0
+          retention-days: 7
