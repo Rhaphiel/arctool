@@ -1,0 +1,11 @@
+name: ping
+on: workflow_dispatch
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hello linux; uname -a
+  mac:
+    runs-on: macos-latest
+    steps:
+      - run: echo hello mac; sw_vers
