@@ -43,7 +43,7 @@ jobs:
 
       - name: Clone ArkModLoader
         run: |
-          git clone --depth 1 https://github.com/YueliForever/ArkModLoader.git arkm
+          git clone --depth 1 https://github.com/Rhaphiel/ArkModLoader.git arkm
           cd arkm
           git log -1 --format='%H %ad %s' --date=iso
 
